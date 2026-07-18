@@ -106,15 +106,22 @@ class AuthenticationService:
 
     def login(self, *, email: str, password: str, totp_code: str) -> TokenPair:
         with self._lock:
-            user_id = self._user_ids_by_email.get(email.strip().lower())
-            user = self._users_by_id.get(user_id) if user_id else None
-            if user is None or not PASSWORD_CONTEXT.verify(password, user.password_hash):
-                raise ValueError("invalid email or password")
-            if not user.totp_enabled or not user.totp_secret:
-                raise ValueError("TOTP enrollment is required before login")
-            if not self._verify_totp(user.totp_secret, totp_code):
-                raise ValueError("invalid TOTP verification code")
+            user = self._verify_primary_authentication(email=email, password=password, totp_code=totp_code)
             return self._issue_tokens(user.id)
+
+    def verify_primary_authentication(self, *, email: str, password: str, totp_code: str) -> User:
+        """Verify password and TOTP without issuing a session yet.
+
+        Adaptive login uses this boundary before applying risk-based controls.
+        """
+        with self._lock:
+            return self._verify_primary_authentication(email=email, password=password, totp_code=totp_code)
+
+    def issue_session_for_user(self, *, user_id: str) -> TokenPair:
+        """Issue tokens after an external assurance workflow has completed."""
+        with self._lock:
+            self._get_user(user_id)
+            return self._issue_tokens(user_id)
 
     def refresh(self, *, refresh_token: str) -> TokenPair:
         with self._lock:
@@ -181,6 +188,17 @@ class AuthenticationService:
         user = self._users_by_id.get(user_id)
         if user is None:
             raise ValueError("user was not found")
+        return user
+
+    def _verify_primary_authentication(self, *, email: str, password: str, totp_code: str) -> User:
+        user_id = self._user_ids_by_email.get(email.strip().lower())
+        user = self._users_by_id.get(user_id) if user_id else None
+        if user is None or not PASSWORD_CONTEXT.verify(password, user.password_hash):
+            raise ValueError("invalid email or password")
+        if not user.totp_enabled or not user.totp_secret:
+            raise ValueError("TOTP enrollment is required before login")
+        if not self._verify_totp(user.totp_secret, totp_code):
+            raise ValueError("invalid TOTP verification code")
         return user
 
     @staticmethod
