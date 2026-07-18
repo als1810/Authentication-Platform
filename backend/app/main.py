@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from app.api.audit import router as audit_router
 from app.api.risk import router as risk_router
 
 app = FastAPI(
@@ -8,6 +9,7 @@ app = FastAPI(
     description="Adaptive authentication and approval platform.",
 )
 app.include_router(risk_router)
+app.include_router(audit_router)
 
 
 @app.get("/health", tags=["system"])
