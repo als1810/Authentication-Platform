@@ -16,7 +16,8 @@
     "react-dom": "latest",
     "tailwindcss": "latest",
     "@tailwindcss/vite": "latest",
-    "lucide-react": "latest"
+    "lucide-react": "latest",
+    "react-qr-code": "^2.2.0"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

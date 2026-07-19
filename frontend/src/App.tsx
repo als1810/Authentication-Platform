@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import QRCode from "react-qr-code";
 import {
   Activity,
   Check,
@@ -15,10 +16,13 @@ import {
 } from "lucide-react";
 import {
   adaptiveLogin,
+  beginTotpEnrollment,
+  confirmTotpEnrollment,
   fetchAuditEvents,
   getDemoCredentials,
   listPendingApprovals,
   login,
+  register,
   respondToApproval,
   type AdaptiveLoginResult,
   type ApprovalRequest,
@@ -75,7 +79,7 @@ const timelineEventsFromAudit = (events: AuditEvent[]) =>
   }));
 
 export default function App() {
-  const [page, setPage] = useState<"login" | "dashboard">("login");
+  const [page, setPage] = useState<"login" | "register" | "dashboard">("login");
   const [selectedScenario, setSelectedScenario] = useState<ScenarioKey>("high");
   const [demoCredentials, setDemoCredentials] = useState<DemoCredentials | null>(null);
   const [loginEmail, setLoginEmail] = useState("aarav@example.com");
@@ -88,6 +92,17 @@ export default function App() {
   const [pendingApprovals, setPendingApprovals] = useState<ApprovalRequest[]>([]);
   const [approvalMessage, setApprovalMessage] = useState("Ready to observe the live workflow.");
   const [isUpdatingApproval, setIsUpdatingApproval] = useState(false);
+  const [registerEmail, setRegisterEmail] = useState("");
+  const [registerPassword, setRegisterPassword] = useState("");
+  const [registerError, setRegisterError] = useState<string | null>(null);
+  const [registrationLoading, setRegistrationLoading] = useState(false);
+  const [pendingUserId, setPendingUserId] = useState<string | null>(null);
+  const [totpSecret, setTotpSecret] = useState<string | null>(null);
+  const [provisioningUri, setProvisioningUri] = useState<string | null>(null);
+  const [enrollmentCode, setEnrollmentCode] = useState("");
+  const [confirmationError, setConfirmationError] = useState<string | null>(null);
+  const [confirmationLoading, setConfirmationLoading] = useState(false);
+  const [registrationSuccess, setRegistrationSuccess] = useState<string | null>(null);
 
   useEffect(() => {
     getDemoCredentials().then(setDemoCredentials).catch(() => setDemoCredentials(null));
@@ -120,11 +135,52 @@ export default function App() {
 
   const handleScenarioChange = (key: ScenarioKey) => setSelectedScenario(key);
 
+  const handleRegister = async () => {
+    setRegisterError(null);
+    setRegistrationLoading(true);
+    setConfirmationError(null);
+    try {
+      const user = await register(registerEmail, registerPassword);
+      const enrollment = await beginTotpEnrollment(user.id);
+      setPendingUserId(user.id);
+      setTotpSecret(enrollment.secret);
+      setProvisioningUri(enrollment.provisioning_uri);
+      setPage("register");
+    } catch (error) {
+      setRegisterError(error instanceof Error ? error.message : "Registration failed.");
+    } finally {
+      setRegistrationLoading(false);
+    }
+  };
+
+  const handleConfirmEnrollment = async () => {
+    if (!pendingUserId) return;
+    setConfirmationError(null);
+    setConfirmationLoading(true);
+    try {
+      await confirmTotpEnrollment(pendingUserId, enrollmentCode);
+      setRegistrationSuccess("TOTP enrollment confirmed. Login with your authenticator.");
+      setLoginEmail(registerEmail);
+      setLoginPassword(registerPassword);
+      setLoginTotp("");
+      setPendingUserId(null);
+      setTotpSecret(null);
+      setProvisioningUri(null);
+      setRegisterEmail("");
+      setRegisterPassword("");
+      setEnrollmentCode("");
+      setPage("login");
+    } catch (error) {
+      setConfirmationError(error instanceof Error ? error.message : "Confirmation failed.");
+    } finally {
+      setConfirmationLoading(false);
+    }
+  };
+
   const handleLogin = async () => {
     setLoginError(null);
     setLoading(true);
     try {
-      await login(loginEmail, loginPassword, loginTotp);
       const result = await adaptiveLogin({
         email: loginEmail,
         password: loginPassword,
@@ -163,6 +219,93 @@ export default function App() {
     }
   };
 
+  const registrationNav = (
+    <div className="nav-links">
+      <button className={page === "login" ? "selected" : ""} type="button" onClick={() => setPage("login")}>Login</button>
+      <button className={page === "register" ? "selected" : ""} type="button" onClick={() => setPage("register")}>Register</button>
+    </div>
+  );
+
+  if (page === "register") {
+    return (
+      <main className="app-shell">
+        <nav className="topbar" aria-label="Primary navigation">
+          <a className="brand" href="#top" aria-label="Project ALS home">
+            <span className="brand-mark"><ShieldCheck size={20} /></span>
+            <span>Project <b>ALS</b></span>
+          </a>
+          {registrationNav}
+          <div className="user-chip"><span>AS</span> Demo judge</div>
+        </nav>
+
+        <section className="hero">
+          <div>
+            <p className="eyebrow"><Sparkles size={15} /> TOTP enrollment flow</p>
+            <h1>Register and prove your authenticator.</h1>
+            <p className="hero-copy">Create a real account, scan a QR code in Google Authenticator, and confirm the first code to complete setup.</p>
+          </div>
+          <div className="scenario-control" aria-label="Demo scenario">
+            <span>Demo scenario</span>
+            <div className="scenario-tabs">
+              {(Object.keys(scenarios) as ScenarioKey[]).map((key) => (
+                <button key={key} onClick={() => handleScenarioChange(key)} className={selectedScenario === key ? "selected" : ""}>
+                  {scenarios[key].label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="login-grid">
+          <article className="card login-card">
+            <div className="card-heading"><span>Create account</span><KeyRound size={18} /></div>
+            <div className="login-fields">
+              <label>Email<input type="email" value={registerEmail} onChange={(event) => setRegisterEmail(event.target.value)} /></label>
+              <label>Password<input type="password" value={registerPassword} onChange={(event) => setRegisterPassword(event.target.value)} /></label>
+            </div>
+            <button className="primary-button" onClick={handleRegister} disabled={registrationLoading}>{registrationLoading ? "Creating account…" : "Create account"}</button>
+            {registerError ? <p className="error-text">{registerError}</p> : null}
+            <div className="login-hint">
+              <p><b>Registration uses:</b> Argon2 password hashing + TOTP enrollment.</p>
+              <p><b>After account creation:</b> scan the QR code and enter the first authenticator code.</p>
+            </div>
+          </article>
+
+          <article className="card info-card">
+            <div className="card-heading"><span>Authenticator setup</span><Activity size={18} /></div>
+            <ul className="feature-list">
+              <li>QR code provisioning URI</li>
+              <li>Google Authenticator compatible</li>
+              <li>Secret never stored insecurely</li>
+              <li>Login requires email, password, and TOTP code</li>
+            </ul>
+          </article>
+        </section>
+
+        {pendingUserId && provisioningUri ? (
+          <section className="enroll-grid">
+            <article className="card qr-card">
+              <div className="card-heading"><span>Scan in Google Authenticator</span><ShieldCheck size={18} /></div>
+              <div className="qr-preview">
+                <QRCode value={provisioningUri} size={180} />
+              </div>
+              <div className="qr-code-footer">If scanning is not possible, use the secret below in your authenticator.</div>
+              <div className="qr-secret">{totpSecret}</div>
+            </article>
+            <article className="card login-card">
+              <div className="card-heading"><span>Confirm your first TOTP code</span><LockKeyhole size={18} /></div>
+              <div className="login-fields">
+                <label>First TOTP code<input value={enrollmentCode} onChange={(event) => setEnrollmentCode(event.target.value)} /></label>
+              </div>
+              <button className="primary-button" onClick={handleConfirmEnrollment} disabled={confirmationLoading}>{confirmationLoading ? "Confirming…" : "Confirm enrollment"}</button>
+              {confirmationError ? <p className="error-text">{confirmationError}</p> : null}
+            </article>
+          </section>
+        ) : null}
+      </main>
+    );
+  }
+
   if (page === "login") {
     return (
       <main className="app-shell">
@@ -171,9 +314,7 @@ export default function App() {
             <span className="brand-mark"><ShieldCheck size={20} /></span>
             <span>Project <b>ALS</b></span>
           </a>
-          <div className="nav-links">
-            <button className="selected" type="button">Login</button>
-          </div>
+          {registrationNav}
           <div className="user-chip"><span>AS</span> Demo judge</div>
         </nav>
 
@@ -181,7 +322,8 @@ export default function App() {
           <div>
             <p className="eyebrow"><Sparkles size={15} /> Live authentication demo</p>
             <h1>Real login, real risk, real approval.</h1>
-            <p className="hero-copy">Use the seeded demo account and watch the backend verify password, TOTP, risk, approval, and audit trail.</p>
+            <p className="hero-copy">Use the seeded demo account or your own enrolled account to watch backend password, TOTP, risk, approval, and audit trail.</p>
+            {registrationSuccess ? <div className="success-badge">{registrationSuccess}</div> : null}
           </div>
           <div className="scenario-control" aria-label="Demo scenario">
             <span>Demo scenario</span>
@@ -208,7 +350,7 @@ export default function App() {
             <div className="login-hint">
               <p><b>Seeded account:</b> {demoCredentials?.email ?? "aarav@example.com"}</p>
               <p><b>Password:</b> {demoCredentials?.password ?? "Password@123"}</p>
-              <p><b>Current TOTP:</b> {demoCredentials?.current_totp_code ?? "Loading…"}</p>
+              <p><b>Use Google Authenticator:</b> scan a QR from registration or use any enrolled account.</p>
             </div>
           </article>
 

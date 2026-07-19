@@ -64,6 +64,16 @@ export type DemoCredentials = {
   provisioning_uri: string | null;
 };
 
+export type RegisterResult = {
+  id: string;
+  email: string;
+};
+
+export type TotpEnrollmentResult = {
+  secret: string;
+  provisioning_uri: string;
+};
+
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 
 async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
@@ -73,6 +83,38 @@ async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
     throw new Error(message || "Request failed");
   }
   return response.json() as Promise<T>;
+}
+
+export async function register(email: string, password: string): Promise<RegisterResult> {
+  return requestJson<RegisterResult>("/api/v1/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export async function beginTotpEnrollment(userId: string): Promise<TotpEnrollmentResult> {
+  return requestJson<TotpEnrollmentResult>("/api/v1/auth/totp/enroll", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: userId }),
+  });
+}
+
+async function requestNoContent(path: string, options?: RequestInit): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}${path}`, options);
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error(message || "Request failed");
+  }
+}
+
+export async function confirmTotpEnrollment(userId: string, code: string): Promise<void> {
+  return requestNoContent("/api/v1/auth/totp/confirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: userId, code }),
+  });
 }
 
 export async function login(email: string, password: string, totp_code: string): Promise<AuthTokens> {
