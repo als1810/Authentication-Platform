@@ -8,7 +8,3 @@ contextual risk and records every security decision in a tamper-evident audit tr
 - `frontend/` — React + Vite + Tailwind user interface
 - `backend/` — FastAPI application and domain modules
 
-## Development
-
-Detailed setup instructions will be added as the authentication service and
-frontend are completed.
