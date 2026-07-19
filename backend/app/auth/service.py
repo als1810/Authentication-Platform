@@ -13,6 +13,9 @@ from uuid import uuid4
 import pyotp
 from jose import JWTError, jwt
 from passlib.context import CryptContext
+from pathlib import Path
+import sqlite3
+from sqlite3 import Connection
 
 PASSWORD_CONTEXT = CryptContext(schemes=["argon2"], deprecated="auto")
 JWT_ALGORITHM = "HS256"
@@ -62,6 +65,7 @@ class AuthenticationService:
         clock: Callable[[], datetime] | None = None,
         access_token_minutes: int = 15,
         refresh_token_days: int = 7,
+        db_path: str | None = None,
     ) -> None:
         if len(jwt_secret) < 32:
             raise ValueError("jwt_secret must be at least 32 characters")
@@ -73,6 +77,16 @@ class AuthenticationService:
         self._user_ids_by_email: dict[str, str] = {}
         self._refresh_sessions: dict[str, RefreshSession] = {}
         self._lock = Lock()
+        # SQLite persistence for users is enabled only when a db_path is provided.
+        self._db_path = db_path
+        self._conn: Connection | None = None
+        if self._db_path:
+            try:
+                self._ensure_db()
+                self._load_users_from_db()
+            except Exception:
+                # If persistence setup fails, continue with in-memory store
+                self._conn = None
 
     def register(self, *, email: str, password: str) -> User:
         normalised_email = email.strip().lower()
@@ -86,6 +100,8 @@ class AuthenticationService:
             user = User(str(uuid4()), normalised_email, PASSWORD_CONTEXT.hash(password))
             self._users_by_id[user.id] = user
             self._user_ids_by_email[normalised_email] = user.id
+            if self._conn:
+                self._save_user_to_db(user)
             return user
 
     def begin_totp_enrollment(self, *, user_id: str) -> tuple[str, str]:
@@ -94,6 +110,8 @@ class AuthenticationService:
             user = self._get_user(user_id)
             secret = pyotp.random_base32()
             user.totp_secret = secret
+            if self._conn:
+                self._save_user_to_db(user)
             uri = pyotp.TOTP(secret).provisioning_uri(name=user.email, issuer_name="Project ALS")
             return secret, uri
 
@@ -103,6 +121,8 @@ class AuthenticationService:
             if not user.totp_secret or not self._verify_totp(user.totp_secret, code):
                 raise ValueError("invalid TOTP verification code")
             user.totp_enabled = True
+            if self._conn:
+                self._save_user_to_db(user)
 
     def login(self, *, email: str, password: str, totp_code: str) -> TokenPair:
         with self._lock:
@@ -189,6 +209,46 @@ class AuthenticationService:
         if user is None:
             raise ValueError("user was not found")
         return user
+
+    # --- SQLite persistence helpers ---
+    def _ensure_db(self) -> None:
+        path = Path(self._db_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(self._db_path, check_same_thread=False)
+        cur = self._conn.cursor()
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                email TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                totp_secret TEXT,
+                totp_enabled INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        self._conn.commit()
+
+    def _load_users_from_db(self) -> None:
+        if not self._conn:
+            return
+        cur = self._conn.cursor()
+        cur.execute("SELECT id, email, password_hash, totp_secret, totp_enabled FROM users")
+        rows = cur.fetchall()
+        for id_, email, password_hash, totp_secret, totp_enabled in rows:
+            user = User(id_, email, password_hash, totp_secret, bool(totp_enabled))
+            self._users_by_id[id_] = user
+            self._user_ids_by_email[email] = id_
+
+    def _save_user_to_db(self, user: User) -> None:
+        if not self._conn:
+            return
+        cur = self._conn.cursor()
+        cur.execute(
+            "INSERT OR REPLACE INTO users (id, email, password_hash, totp_secret, totp_enabled) VALUES (?, ?, ?, ?, ?)",
+            (user.id, user.email, user.password_hash, user.totp_secret, 1 if user.totp_enabled else 0),
+        )
+        self._conn.commit()
 
     def _verify_primary_authentication(self, *, email: str, password: str, totp_code: str) -> User:
         user_id = self._user_ids_by_email.get(email.strip().lower())

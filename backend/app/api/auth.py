@@ -1,6 +1,7 @@
 """HTTP routes for password, TOTP, and session authentication."""
 
 import os
+from pathlib import Path
 from typing import Any
 
 import pyotp
@@ -9,7 +10,10 @@ from fastapi import APIRouter, HTTPException
 from app.auth import AuthenticationService
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
-service = AuthenticationService(jwt_secret=os.getenv("ALS_JWT_SECRET", "development-only-secret-change-before-production-2026"))
+service = AuthenticationService(
+    jwt_secret=os.getenv("ALS_JWT_SECRET", "development-only-secret-change-before-production-2026"),
+    db_path=str(Path(__file__).resolve().parents[2] / "data" / "users.db"),
+)
 
 DEMO_EMAIL = "aarav@example.com"
 DEMO_PASSWORD = "Password@123"

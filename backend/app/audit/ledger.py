@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from threading import Lock
 from typing import Any, Callable
 from uuid import uuid4
@@ -100,6 +100,9 @@ class AuditLedger:
             sequence = len(self._events) + 1
             previous_hash = self._events[-1].event_hash if self._events else GENESIS_HASH
             occurred_at = self._clock()
+            # Ensure strictly increasing timestamps for sequential events
+            if self._events and occurred_at <= self._events[-1].occurred_at:
+                occurred_at = self._events[-1].occurred_at + timedelta(microseconds=1)
             draft = AuditEvent(
                 id=str(uuid4()),
                 sequence=sequence,

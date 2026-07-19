@@ -41,24 +41,23 @@ type Scenario = {
   location: string;
   context: Record<string, boolean | number>;
 };
-
 const scenarios: Record<ScenarioKey, Scenario> = {
   low: {
-    label: "Known device",
+    label: "Trusted Login",
     description: "A familiar sign-in with minimal friction.",
     device: "Chrome on Windows · Trusted",
     location: "Bengaluru, India",
     context: { trusted_device: true, known_browser: true },
   },
   medium: {
-    label: "New browser",
+    label: "New Browser",
     description: "Additional proof is needed before trusting this device.",
     device: "Firefox on Windows · New browser",
     location: "Bengaluru, India",
     context: { new_browser: true, new_country: true },
   },
   high: {
-    label: "Suspicious login",
+    label: "High-Risk Login",
     description: "A high-risk request that requires accountable human approval.",
     device: "Chrome on macOS · Unknown device",
     location: "Amsterdam, Netherlands",
@@ -103,6 +102,7 @@ export default function App() {
   const [confirmationError, setConfirmationError] = useState<string | null>(null);
   const [confirmationLoading, setConfirmationLoading] = useState(false);
   const [registrationSuccess, setRegistrationSuccess] = useState<string | null>(null);
+  const [isApproverView, setIsApproverView] = useState(false);
 
   useEffect(() => {
     getDemoCredentials().then(setDemoCredentials).catch(() => setDemoCredentials(null));
@@ -219,6 +219,51 @@ export default function App() {
     }
   };
 
+  const loadPendingApprovals = async () => {
+    try {
+      const pending = await listPendingApprovals(approvalApprover);
+      setPendingApprovals(pending);
+    } catch {
+      setPendingApprovals([]);
+    }
+  };
+
+  const handleApproverApprove = async (requestId: string) => {
+    try {
+      await respondToApproval(requestId, { approver_id: approvalApprover, decision: "approve", comment: "Approved via Approver Console" });
+      setApprovalMessage("Request approved from Approver Console.");
+      const [events, pending] = await Promise.all([fetchAuditEvents(), listPendingApprovals(approvalApprover)]);
+      setAuditEvents(events);
+      setPendingApprovals(pending);
+      setAdaptiveResult((current) => (current && current.approval_request_id === requestId ? { ...current, status: "authenticated" } : current));
+    } catch (err) {
+      // ignore for demo
+    }
+  };
+
+  const handleApproverReject = async (requestId: string) => {
+    try {
+      await respondToApproval(requestId, { approver_id: approvalApprover, decision: "reject", comment: "Rejected via Approver Console" });
+      await loadPendingApprovals();
+    } catch (err) {
+      // ignore for demo
+    }
+  };
+
+  useEffect(() => {
+    if (!isApproverView) return;
+    let mounted = true;
+    loadPendingApprovals();
+    const id = setInterval(() => {
+      if (!mounted) return;
+      loadPendingApprovals();
+    }, 3000);
+    return () => {
+      mounted = false;
+      clearInterval(id);
+    };
+  }, [isApproverView]);
+
   const registrationNav = (
     <div className="nav-links">
       <button className={page === "login" ? "selected" : ""} type="button" onClick={() => setPage("login")}>Login</button>
@@ -235,6 +280,9 @@ export default function App() {
             <span>Project <b>ALS</b></span>
           </a>
           {registrationNav}
+          <div style={{ marginLeft: 16 }}>
+            <button className="primary-button" onClick={() => { setIsApproverView(true); loadPendingApprovals(); }} style={{ padding: '8px 10px', borderRadius: 8, background: '#fff', color: '#07111f', fontWeight: 700 }}>Open Approver Console</button>
+          </div>
           <div className="user-chip"><span>AS</span> Demo judge</div>
         </nav>
 
@@ -400,11 +448,47 @@ export default function App() {
         </div>
       </section>
 
+      {isApproverView ? (
+        <section className="approval-console" style={{ margin: '20px 0' }}>
+          <div className="card">
+            <div className="card-heading"><span>Approver Console — Priya</span><UserRoundCheck size={18} /></div>
+            <div style={{ marginTop: 12 }}>
+              {pendingApprovals.length ? pendingApprovals.map((req) => (
+                <div key={req.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #203149' }}>
+                  <div>
+                    <b>{req.action_type}</b>
+                    <div style={{ color: '#9cb0c7', fontSize: 12 }}>{req.action_payload && (req.action_payload as any).email} — Risk {req.action_payload && (req.action_payload as any).risk_score}</div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button className="approval-button" onClick={() => handleApproverApprove(req.id)}>Approve</button>
+                    <button className="approval-button" onClick={() => handleApproverReject(req.id)} style={{ background: '#ff9a91', color: '#07111f' }}>Reject</button>
+                  </div>
+                </div>
+              )) : <div className="empty-state">No pending approvals.</div>}
+              <div style={{ marginTop: 12 }}>
+                <button className="primary-button" onClick={() => setIsApproverView(false)}>Return to User View</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
       <section className="decision-grid">
         <article className="card risk-card">
           <div className="card-heading"><span>Risk result</span><Activity size={18} /></div>
           <div className={`risk-orb ${riskClass(displayedLevel)}`}><strong>{displayedScore}</strong><span>/ 100</span></div>
-          <div className="risk-caption"><span className={`risk-badge ${riskClass(displayedLevel)}`}>{displayedLevel} risk</span><p>{currentScenario.description}</p></div>
+          <div className="risk-caption">
+            <span className={`risk-badge ${riskClass(displayedLevel)}`}>{displayedLevel} risk</span>
+            <p>{currentScenario.description}</p>
+            <div style={{ marginTop: 8, color: '#9cb0c7', fontSize: 12 }}>
+              <b>Login context:</b>
+              <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                {Object.entries(currentScenario.context).map(([k, v]) => (
+                  <li key={k} style={{ color: v ? '#ff9c94' : '#73dbac' }}>{k.replace(/_/g, ' ')}: {String(v)}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
           <div className="context-row"><Laptop size={17} /><span>{currentScenario.device}</span></div>
           <div className="context-row"><Globe2 size={17} /><span>{currentScenario.location}</span></div>
         </article>
@@ -436,7 +520,7 @@ export default function App() {
             <small>{approvalMessage}</small>
           </div>
           {adaptiveResult?.status === "approval_pending" ? (
-            <button className="approval-button" disabled={isUpdatingApproval} onClick={handleApprove}><UserRoundCheck size={18} /> {isUpdatingApproval ? "Approving…" : "Approve as Priya"} <ChevronRight size={17} /></button>
+            <button className="approval-button" onClick={() => { setIsApproverView(true); loadPendingApprovals(); }}><UserRoundCheck size={18} /> Open Approver Console <ChevronRight size={17} /></button>
           ) : (
             <div className="session-ready"><Check size={16} /> {adaptiveResult?.status === "authenticated" ? "A real session was issued" : "No approval needed"}</div>
           )}

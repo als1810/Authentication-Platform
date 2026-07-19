@@ -10,6 +10,7 @@ from app.approval import ApprovalEngine, ApprovalStatus, Decision
 from app.audit import AuditLedger
 from app.auth.service import AuthenticationService, TokenPair
 from app.risk import LoginContext, RiskDecision, RiskEngine, RiskLevel
+from dataclasses import asdict
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,10 +53,17 @@ class AdaptiveLoginService:
         user = self._auth.verify_primary_authentication(email=email, password=password, totp_code=totp_code)
         self._audit.append(actor_id=user.id, event_type="login.requested", payload={"email": user.email})
         decision = self._risk.evaluate(context)
+        # Include the evaluated login context in the audit event for visibility.
         self._audit.append(
             actor_id="system",
             event_type="risk.calculated",
-            payload={"user_id": user.id, "score": decision.score, "level": decision.level.value, "factors": [item.code for item in decision.factors]},
+            payload={
+                "user_id": user.id,
+                "score": decision.score,
+                "level": decision.level.value,
+                "factors": [item.code for item in decision.factors],
+                "context": asdict(context),
+            },
         )
 
         if decision.level is RiskLevel.LOW:
