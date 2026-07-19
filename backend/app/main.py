@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.audit import router as audit_router
 from app.api.approval import router as approval_router
@@ -10,6 +11,13 @@ app = FastAPI(
     title="Project ALS API",
     version="0.1.0",
     description="Adaptive authentication and approval platform.",
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 app.include_router(risk_router)
 app.include_router(audit_router)
