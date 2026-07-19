@@ -79,7 +79,7 @@ const timelineEventsFromAudit = (events: AuditEvent[]) =>
 
 export default function App() {
   const [page, setPage] = useState<"login" | "register" | "dashboard">("login");
-  const [selectedScenario, setSelectedScenario] = useState<ScenarioKey>("high");
+  const [selectedScenario, setSelectedScenario] = useState<ScenarioKey>("low");
   const [demoCredentials, setDemoCredentials] = useState<DemoCredentials | null>(null);
   const [loginEmail, setLoginEmail] = useState("aarav@example.com");
   const [loginPassword, setLoginPassword] = useState("Password@123");
