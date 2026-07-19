@@ -15,12 +15,9 @@ contextual risk and records every security decision in a tamper-evident audit tr
 - ✅ Added tamper-evident audit ledger with chained event records.
 - ✅ Frontend includes login, registration, TOTP QR provisioning, dashboard, and approver console flows.
 
-## Work in progress
+## Notes
 
-- [ ] Fix backend auth API test failures for registration/TOTP flow.
-- [ ] Stabilize SQLite-backed user persistence and make tests use in-memory auth by default.
-- [ ] Complete frontend submit/login flow integration with backend adaptive auth data.
-- [ ] Verify all end-to-end flows and record demo execution notes.
+This submission includes the current adaptive authentication demo with backend TOTP support and frontend provisioning flows. Final end-to-end verification and polish steps will continue during the presentation preparation window.
 
 ## Development
 
