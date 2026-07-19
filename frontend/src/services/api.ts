@@ -31,6 +31,39 @@ export type ApprovalRequest = {
   }>;
 };
 
+export type AuthTokens = {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  expires_in: number;
+};
+
+export type AuditEvent = {
+  id: string;
+  sequence: number;
+  occurred_at: string;
+  actor_id: string;
+  event_type: string;
+  payload: Record<string, unknown>;
+  previous_hash: string;
+  event_hash: string;
+};
+
+export type AdaptiveLoginResult = {
+  status: string;
+  risk: RiskEvaluation;
+  tokens?: AuthTokens;
+  approval_request_id?: string;
+};
+
+export type DemoCredentials = {
+  email: string;
+  password: string;
+  totp_secret: string;
+  current_totp_code: string;
+  provisioning_uri: string | null;
+};
+
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 
 async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
@@ -42,28 +75,38 @@ async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export async function evaluateRisk(context: Record<string, boolean | number>): Promise<RiskEvaluation> {
-  return requestJson<RiskEvaluation>("/api/v1/risk/evaluate", {
+export async function login(email: string, password: string, totp_code: string): Promise<AuthTokens> {
+  return requestJson<AuthTokens>("/api/v1/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(context),
+    body: JSON.stringify({ email, password, totp_code }),
   });
 }
 
-export async function createApprovalPolicy(payload: Record<string, unknown>): Promise<unknown> {
-  return requestJson<unknown>("/api/v1/approvals/policies", {
+export async function getDemoCredentials(): Promise<DemoCredentials> {
+  return requestJson<DemoCredentials>("/api/v1/auth/demo");
+}
+
+export async function adaptiveLogin(payload: {
+  email: string;
+  password: string;
+  totp_code: string;
+  context: Record<string, boolean | number>;
+  approval_policy_id?: string;
+}): Promise<AdaptiveLoginResult> {
+  return requestJson<AdaptiveLoginResult>("/api/v1/adaptive-login/start", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
 }
 
-export async function createApprovalRequest(payload: Record<string, unknown>): Promise<ApprovalRequest> {
-  return requestJson<ApprovalRequest>("/api/v1/approvals/requests", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
+export async function fetchAuditEvents(): Promise<AuditEvent[]> {
+  return requestJson<AuditEvent[]>("/api/v1/audit/events");
+}
+
+export async function verifyAuditLedger(): Promise<{ valid: boolean; checked_events: number; broken_sequence: number | null; reason: string | null }> {
+  return requestJson<{ valid: boolean; checked_events: number; broken_sequence: number | null; reason: string | null }>("/api/v1/audit/verify");
 }
 
 export async function respondToApproval(requestId: string, payload: Record<string, unknown>): Promise<ApprovalRequest> {

@@ -9,6 +9,16 @@ from app.approval import ApprovalEngine, ApprovalPolicy, Decision
 router = APIRouter(prefix="/api/v1/approvals", tags=["approvals"])
 engine = ApprovalEngine()
 
+try:
+    engine.register_policy(ApprovalPolicy(
+        id="demo-high-risk",
+        name="Demo high-risk approvals",
+        approver_ids=frozenset({"priya"}),
+        required_approvals=1,
+    ))
+except ValueError:
+    pass
+
 
 @router.post("/policies", status_code=201)
 def create_policy(payload: dict[str, Any]) -> dict[str, Any]:
