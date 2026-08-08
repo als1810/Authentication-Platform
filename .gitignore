@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Node / Vite
+node_modules/
+dist/
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
+
+# Environment and local data
+.env
+.env.*
+*.db
+
+# Editors / operating system
+.DS_Store
+Thumbs.db
+.vscode/
